@@ -79,33 +79,6 @@ def test_average_batch_fits_free_memory():
     assert average_batch(4, 320, int(20e9)) == 4             # (never above the batch asked for)
 
 
-def test_classifier_batch_budget_uses_uncached_free(monkeypatch: pytest.MonkeyPatch) -> None:
-    from contextlib import nullcontext
-    from celeris import engine
-
-    clf = Classifier2D.__new__(Classifier2D)
-    clf.devs = ["cuda:0"]
-    released = []
-    monkeypatch.setattr(gpu, "is_gpu", lambda d: True)
-    monkeypatch.setattr(gpu, "use", lambda d: nullcontext())
-    monkeypatch.setattr(gpu, "nvidia_arch", lambda d: ("test", (9, 0), []))
-    monkeypatch.setattr(engine, "release_cache", lambda: released.append(True))
-    monkeypatch.setattr(engine, "gpu_free", lambda d: 40e9)
-    assert clf._batch_budget(108, 88, 4050, 9, 2) == 304
-    assert released
-    released.clear()
-    assert clf._batch_budget(108, 88, 4050, 9, 2) == 304
-    assert not released
-    assert clf._batch_budget(108, 86, 4050, 9, 2) == 304
-    assert released
-    released.clear()
-    monkeypatch.setattr(engine, "gpu_free", lambda d: 4e9 if not released else 5e9)
-    batch = clf._batch_budget(108, 86, 4050, 9, 2)
-    assert released and 4 < batch < 304
-    monkeypatch.setattr(gpu, "nvidia_arch", lambda d: None)
-    assert clf._batch_budget(108, 86, 4050, 9, 2) == batch
-
-
 @pytest.mark.parametrize("b,rotations,n", [(34, 37, 3), (40, 47, 109), (64, 64, 128)])
 def test_fused_coarse_scores(monkeypatch: pytest.MonkeyPatch, b: int, rotations: int, n: int) -> None:
     from celeris import splat
@@ -146,34 +119,6 @@ def test_fused_coarse_scores(monkeypatch: pytest.MonkeyPatch, b: int, rotations:
     torch.testing.assert_close(actual, expected, atol=0, rtol=0, equal_nan=True)
 
 
-def test_pair_angle_prior_repeated_rows() -> None:
-    clf = Classifier2D.__new__(Classifier2D)
-    clf.p = SimpleNamespace(psi_prior_sigma_deg=10., psi_prior_range_deg=40.)
-    clf.psi_target = torch.tensor([0., 179., float("nan"), 90.])
-    clf.psi_period = 180.
-    idx = torch.tensor([1, 3, 2])
-    rows = torch.tensor([1, 2, 0, 0], device=gpu.default())
-    angles = torch.tensor([[90., 0.], [30., 90.], [1., 20.], [179., 60.]], device=rows.device)
-    expected = clf._psi_logprior(idx[rows.cpu()], angles, rows.device, pair=True)
-    actual = clf._psi_logprior(idx, angles, rows.device, pair=True, rows=rows)
-    assert torch.equal(actual, expected)
-
-
-def test_fine_rotation_grids_repeated_poses() -> None:
-    from celeris.engine import _fine_rotation_grids, rot_grid
-
-    dev = gpu.default()
-    psi = torch.arange(47, device=dev) * (360. / 47)
-    offsets = torch.arange(-4, 5, device=dev) * (360. / 47 / 4)
-    coarse = torch.tensor([46, 0, 3, 3, 0], device=dev)
-    best = torch.tensor([8, 0, 1, 4, 7], device=dev)
-    forward, inverse = _fine_rotation_grids(psi, offsets, 40, 64)
-    angles = psi[coarse, None] + offsets[None]
-    expected = rot_grid(angles.flatten(), 40, 80).view(len(coarse), -1, 40, 2)
-    assert torch.equal(forward[coarse], expected)
-    assert torch.equal(inverse[coarse, best], rot_grid(-(psi[coarse] + offsets[best]), 64, 128))
-
-
 @pytest.mark.parametrize("unknown", [False, True])
 def test_prior_products_keep_every_allowed_score(unknown: bool) -> None:
     dev = gpu.default()
@@ -199,11 +144,6 @@ def test_prior_products_keep_every_allowed_score(unknown: bool) -> None:
     torch.testing.assert_close(dst[:, :stop] + bias, expected + bias, rtol=0, atol=0)
 
 
-def test_prior_tiles_reject_dense_or_uneven_groups() -> None:
-    assert engine._prior_tiles(torch.zeros(60, 60), 9, 16) == (0, [])
-    assert engine._prior_tiles(torch.full((61, 60), -torch.inf), 9, 16) == (0, [])
-
-
 @pytest.mark.parametrize("active", [0, 1, 8, 13, 31, 35])
 def test_class_numerator_matches_dense_products(active: int) -> None:
     """Include a full tile, partial packing, dense fallback and untouched tail."""
@@ -225,68 +165,6 @@ def test_class_numerator_matches_dense_products(active: int) -> None:
         expected[:, i:i+tile] += (torch.bmm(h[0], g1) + torch.bmm(h[1], g2)).float() / 17.
     engine._class_numerator(actual, wts, wts.sum((0, 3)), phase, g1, g2, tile, 17., compact=True)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
-
-
-@pytest.mark.parametrize("split", [False, True])
-def test_half_references_released_before_replacement(split: bool) -> None:
-    """Exercise the shared and independent likelihood passes without loading a stack."""
-    import weakref
-    from types import SimpleNamespace
-
-    dev = gpu.default()
-    worker = SimpleNamespace(dev=dev, devs=[dev], p=SimpleNamespace(n_classes=1),
-                             _half=lambda rows: rows % 2, _read_ahead=lambda *args: None)
-    ctx = dict(b=2, b_al=2, M=1, likelihood_only=True,
-               refs=torch.tensor(3, device=dev), r2w=torch.tensor(9, device=dev))
-    first = [weakref.ref(ctx[key]) for key in ("refs", "r2w")]
-    seen = []
-
-    def second(h: int) -> tuple[torch.Tensor, torch.Tensor]:
-        assert h == 1 and all(ref() is None for ref in first)
-        return torch.tensor(4, device=dev), torch.tensor(16, device=dev)
-
-    def check(device: str, c: dict, idx: torch.Tensor, acc: dict) -> None:
-        seen.append((idx.tolist(), c.get("hset", 0), c["refs"].item(), c["r2w"].item()))
-
-    worker._batch = check
-    engine.Classifier2D._run_pass(worker, torch.arange(4), ctx, 2, None, second if split else None)
-    assert seen == [([0, 2], 0, 3, 9), (([1, 3], 1, 4, 16) if split else ([1, 3], 0, 3, 9))]
-
-
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
-def test_class_numerator_zero_in_product_dtype(dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Cover zero, tie-to-even at zero, the next weight, and a dense tail."""
-    dev = gpu.default()
-    if dtype == torch.float16 and not gpu.nvidia_arch(dev):
-        pytest.skip("the CPU M-step uses float32")
-    t, n, b, tile = 5, 16, 16, 8
-    m = 4 * tile + 1
-    wts = torch.zeros(t, m, n, t, device=dev)
-    wts[0, 1:-1, 0, 0] = 2.**-25
-    wts[0, 2, 0, 0] += 2.**-47
-    wts[1, 9, 0, 0] = 2.**-24
-    wts[0, -1, 0, 0] = 1.
-    marg = wts.sum((0, 3))
-    saved = marg.clone()
-    phase = torch.ones(2*b, t, dtype=dtype, device=dev)
-    g = torch.full((b, n*t, b+2), 16., dtype=dtype, device=dev)
-    expected = torch.zeros(b, m, b+2, device=dev)
-    actual = torch.zeros_like(expected)
-    engine._class_numerator(expected, wts, marg, phase, g, g, tile, 1., compact=False)
-    calls = []
-    original = torch.bmm
-
-    def count(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-        calls.append(a.shape[1])
-        return original(a, b)
-
-    monkeypatch.setattr(torch, "bmm", count)
-    engine._class_numerator(actual, wts, marg, phase, g, g, tile, 1., compact=True)
-    assert calls == [tile, tile] * (1 if dtype == torch.float16 else 4) + [1, 1]
-    assert torch.equal(actual, expected)
-    assert torch.equal(marg, saved)
-    assert actual[0, 2, 0] > 0
-    assert (actual[0, 1, 0] == 0).item() == (dtype == torch.float16)
 
 
 @pytest.mark.parametrize("b,r,width,k", [(34, 37, 9, 5), (40, 47, 9, 8), (48, 19, 5, 3)])

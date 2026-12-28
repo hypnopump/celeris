@@ -127,8 +127,7 @@ def _shift_screen(
             or torch.are_deterministic_algorithms_enabled() or torch.is_autocast_enabled()
             or torch.get_float32_matmul_precision() != "highest"):
         return None
-    arch = gpu.nvidia_arch(P.device)
-    if not arch or arch[1] < (8, 0) or gpu_free(P.device) < 1 << 30:
+    if not gpu.sm80_or_newer(P.device) or gpu_free(P.device) < 1 << 30:
         return None
     # Circular translations of each rotated class, in _shift_indices order.
     axis = torch.arange(b, device=P.device)

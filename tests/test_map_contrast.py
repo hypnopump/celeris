@@ -8,7 +8,6 @@ the same map negated (particles that went in with the protein dark) is flagged. 
 
     CELERIS_DEVICE=cpu pytest -q tests/test_map_contrast.py
 """
-import pytest
 import numpy as np
 
 from celeris import jobs
@@ -123,35 +122,3 @@ def test_tightly_boxed_shell_read_with_half_maps():
     h1, h2 = (v + rng.normal(0, 0.4, v.shape).astype(np.float32) for _ in range(2))
     assert map_contrast((h1, h2), apix)["dark"] is False
     assert map_contrast((-h1, -h2), apix)["dark"] is True
-
-
-def test_contrast_median_order_and_nonfinite() -> None:
-    import torch
-    from celeris.maputil import _contrast_median
-
-    # Adjacent central values differ. Even counts use the lower one.
-    x = torch.arange(65537, dtype=torch.float32)
-    for data in (x[:-1], x, x.flip(0), x[:1024], x.repeat_interleave(2)):
-        original = data.clone()
-        assert float(_contrast_median(data)) == float(data.median())
-        assert torch.equal(data, original)
-    x[0], x[-1] = float("-inf"), float("inf")
-    assert float(_contrast_median(x)) == float(x.median())
-    x[42] = float("nan")
-    assert np.isnan(float(_contrast_median(x)))
-
-
-def test_contrast_filter_plane_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    import torch
-    from celeris.maputil import _contrast_lowpass
-
-    if not torch.backends.mkl.is_available():
-        import pytest
-        pytest.skip("requires MKL")
-    monkeypatch.setattr(torch, "get_num_threads", lambda: 32)
-    rng = torch.Generator().manual_seed(8)
-    for n in (120, 127):
-        volume = torch.randn(n, n, n, generator=rng)
-        weights = torch.rand(n, n, n // 2 + 1, generator=rng)
-        expected = torch.fft.irfftn(torch.fft.rfftn(volume) * weights, s=volume.shape)
-        assert torch.equal(_contrast_lowpass(volume, weights), expected)

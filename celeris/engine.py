@@ -34,7 +34,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from . import gpu
+from . import gpu, splat
 from .clock import since
 from .particlestore import Coded
 
@@ -755,7 +755,6 @@ def ctf_2d(p: torch.Tensor, optics: Optics, fy: torch.Tensor, fx: torch.Tensor, 
             and p.dtype == da.dtype == ang.dtype == s2.dtype == torch.float32 and p.device == s2.device
             and not (p.requires_grad or da.requires_grad or s2.requires_grad or ang.requires_grad)
             and not torch.are_deterministic_algorithms_enabled() and os.getenv("CELERIS_CTF_PLANE", "1") != "0"):
-        from . import splat
         if gpu.sm80_or_newer(p.device) and splat.enabled(p):
             with gpu.optional_kernel("CTF plane"):
                 quartic = quartic_phase(optics, sx, sy) if aberrations else -0.5 * math.pi * cs * lam ** 3 * s2 * s2
@@ -3113,7 +3112,6 @@ class Classifier2D:
                 and lp is None and not self.p.particle_scale and not c["by_evidence"] and c["temp"] == 1.
                 and not torch.are_deterministic_algorithms_enabled() and not torch.is_autocast_enabled()
                 and os.getenv("CELERIS_CLASS_SHIFT", "1") != "0"):
-            from . import splat
             phase, prior = c["EyT"], c["logprior"]
             fused = (gpu.sm80_or_newer(d.device) and refs.dtype == z.dtype == phase.dtype == torch.complex64
                      and d.dtype == prior.dtype == torch.float32 and d.is_contiguous() and d.numel() < 2**31
@@ -3202,7 +3200,6 @@ class Classifier2D:
                     # for the final partial tile and shift class assignments.
                     if lp is None:
                         tile = mc // 64 * 64
-                        from . import splat
                         real_shift = (T1 in (5, 7, 9) and b_al <= 128 and ll.numel() < 2**31
                                       and 2 * b_al * tile * n * T1 < 2**31
                                       and EyT.dtype == refs.dtype == z.dtype == torch.complex64

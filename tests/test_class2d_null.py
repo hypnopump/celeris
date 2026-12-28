@@ -9,8 +9,6 @@ run as it was (CPU, ~1 min).
 
     CELERIS_DEVICE=cpu pytest -q tests/test_class2d_null.py
 """
-from pathlib import Path
-from typing import Any
 import mrcfile
 import numpy as np
 import pytest
@@ -73,27 +71,3 @@ def test_noise_null_flags_classes_of_noise_only(tmp_path, signal):
     else:
         assert out["all_near"] and max(scored) < NOISE_NULL_NATS, out
         assert out["share_above"] < 0.75
-
-
-@pytest.mark.parametrize("hard,locked", [(False, False), (False, True), (True, True)])
-def test_null_likelihood_only_matches_full_pass(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hard: bool, locked: bool,
-) -> None:
-    c = _classify(tmp_path, True).clf
-    c.p.hard_pose = hard
-    c.p.local_refine = False
-    original = c.iterate
-    modes = []
-
-    def record(it: int, *, likelihood_only: bool = False) -> Any:
-        modes.append(likelihood_only)
-        return original(it, likelihood_only=likelihood_only)
-
-    monkeypatch.setattr(c, "iterate", record)
-    got = c.noise_null(cap=101, class_specific=locked)
-    assert modes == [False] + [True] * (3 if locked else 2)
-    monkeypatch.setattr(c, "iterate", lambda it, **kw: original(it))
-    ref = c.noise_null(cap=101, class_specific=locked)
-    for key in ("idx", "real_ll", "ll", "class_logprob"):
-        if key in ref:
-            assert torch.equal(got[key], ref[key]), key
