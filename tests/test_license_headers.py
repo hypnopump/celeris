@@ -70,3 +70,13 @@ def test_apply_keeps_what_must_stay_first_and_is_idempotent(tmp_path):
     assert lh.apply(tmp_path) == []                       # (twice changes nothing)
     assert {n: (tmp_path / n).read_bytes().decode("utf-8") for n in files} == read
     assert not lh.scan(tmp_path)["cover"] and not lh.scan(tmp_path)["outdated"]
+
+
+def test_joint_credit_preserves_the_full_licence_header(tmp_path):
+    lh = _tool()
+    path = tmp_path / "joint.py"
+    header = lh.with_header("x = 1", "hash", path.name).replace("Dawid Zyla.", "Dawid Zyla and Eric Alcaide.")
+    path.write_text(header, encoding="utf-8")
+    assert lh.classify(path.name, tmp_path)[0] == "ok"
+    path.write_text(header.replace("See LICENSE in the repository root.", ""), encoding="utf-8")
+    assert lh.classify(path.name, tmp_path)[0] == "outdated"
