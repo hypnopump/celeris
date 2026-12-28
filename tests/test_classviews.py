@@ -57,3 +57,42 @@ def test_density_relative_to_uniform():
     top = t < 15
     dens2 = cv.density_at(d, r[top], t[top], "C1")
     assert dens2[0] > 5 and dens2[1] < 0.05, dens2             # only top views: full at the pole, empty at the side
+
+
+def test_shift_window_matches_fftshift():
+    dev = gpu.default()
+    for b in (15, 16):
+        cc = torch.arange(3 * b * b, device=dev).view(3, b, b)
+        for radius in (0, 4, b // 2, b // 2 + 1):
+            window = slice(b // 2 - radius, b // 2 + radius + 1)
+            expected = torch.fft.fftshift(cc, dim=(-2, -1))[:, window, window]
+            indices = cv._shift_indices(b, radius, dev)
+            assert torch.equal(cc.flatten(1).index_select(1, indices), expected.flatten(1))
+
+
+def test_shift_screen_retains_close_fft_winners(monkeypatch):
+    from celeris import engine
+
+    dev = torch.device(gpu.default())
+    monkeypatch.setattr(gpu, "nvidia_arch", lambda d: ("test", (9, 0), []))
+    monkeypatch.setattr(engine, "gpu_free", lambda d: 2 << 30)
+    monkeypatch.setattr(torch, "get_float32_matmul_precision", lambda: "highest")
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    gen = torch.Generator().manual_seed(101)
+    P = torch.randn(512, 128, 128, generator=gen).to(dev)
+    P /= P.norm(dim=(-1, -2), keepdim=True)
+    P[2] = 0.99999 * P[1]
+    P[3] = P[1]
+    C = torch.stack([P[1].roll((4, -4), (0, 1)), P[7].roll((-3, 2), (0, 1))])
+    screen = cv._shift_screen(P, C, 4)
+    shifts = cv._shift_indices(128, 4, dev)
+    PF = torch.fft.rfft2(P)
+    got = cv._screened_scores(screen, PF, C, shifts, C.new_full((2,), -2.0))
+    assert torch.isfinite(got[0, 1:4]).all()
+    assert torch.isneginf(got[0, 7])
+    exact = torch.stack([torch.fft.irfft2(PF * r.conj()).flatten(1).index_select(1, shifts).amax(1)
+                         for r in torch.fft.rfft2(C)])
+    assert torch.equal(got.argmax(1), exact.argmax(1))
+    torch.testing.assert_close(got.amax(1), exact.amax(1), atol=3e-7, rtol=0)
+    assert cv._screened_scores(screen, PF, torch.zeros_like(C), shifts, C.new_full((2,), -2.0)) is None
+    assert torch.isneginf(cv._screened_scores(screen, PF, C, shifts, C.new_full((2,), 1.5))).all()

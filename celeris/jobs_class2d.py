@@ -1271,8 +1271,8 @@ def selection_figures(project: Project, job) -> list[str]:
 
 
 def _selection_figure(path, imgs, pops, classes, head, sub, ncol=10):
-    from .plotstyle import themed
-    themed(_draw_selection)(path, imgs, pops, classes, head, sub, ncol)
+    from .plotstyle import themed_report
+    themed_report(_draw_selection, path, imgs, pops, classes, head, sub, ncol)
 
 
 def _draw_selection(path, imgs, pops, classes, head, sub, ncol):

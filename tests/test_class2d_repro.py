@@ -503,3 +503,50 @@ def test_dashboard_load_stops_the_previous_load(images, tmp_path, monkeypatch):
     assert st.job.get("done") and st.job.get("error") is None, st.job
     assert not clf._loader.is_alive() and clf._n_loaded < clf.N and old.clf is None
     assert st.session.loaded == [str(stack)]
+
+
+def test_loader_does_not_sleep_after_publication_or_failure(monkeypatch):
+    clf = Classifier2D.__new__(Classifier2D)
+    clf.N = 10
+    clf._load_state()
+
+    def unexpected_wait(timeout):
+        pytest.fail("a publication or failure already happened before entering the condition")
+
+    monkeypatch.setattr(clf._load_lock, "wait", unexpected_wait)
+    clf._n_loaded = 4
+    clf._await_progress(0)
+    clf._load_err = RuntimeError("read failed")
+    clf._await_progress(4)
+
+
+def test_loader_notifies_multiple_waiters(monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    clf = Classifier2D.__new__(Classifier2D)
+    clf.N = 10
+    clf._load_state()
+    clf._loader = threading.current_thread()
+    clf.log = lambda message: None
+    waiting = threading.Event()
+    wait = clf._load_lock.wait
+    calls = []
+
+    def record_wait(timeout):
+        calls.append(None)
+        if len(calls) == 2:
+            waiting.set()
+        assert wait(timeout=5), "publication did not wake the waiter"
+
+    monkeypatch.setattr(clf._load_lock, "wait", record_wait)
+    with ThreadPoolExecutor(2) as workers:
+        count = workers.submit(clf._wait_loaded, 4)
+        rows = workers.submit(clf._wait_rows, [2, 3])
+        assert waiting.wait(5)
+        with clf._load_lock:
+            clf._row_loaded[:4] = True
+            clf._n_loaded = 4
+            clf._load_lock.notify_all()
+        count.result()
+        rows.result()

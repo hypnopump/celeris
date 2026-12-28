@@ -100,3 +100,18 @@ def test_windows_larger_than_the_micrograph():
     for k, (x, y) in enumerate(xy.astype(int)):
         want = pad[y + 2:y + 2 + bi, x + 2:x + 2 + bi]
         np.testing.assert_allclose(got[k].numpy(), want, atol=1e-4)
+
+
+def test_binned_shift_matches_full_source_phase_before_crop():
+    mic = _mic(5, ny=113, nx=117)
+    xy = np.array([[0.25, 0.75], [60.11, 45.92], [116.21, 111.63]])
+    bi, box = 64, 30
+    pad = torch.nn.functional.pad(mic[None, None], (bi // 2 + 2,) * 4, mode="reflect")[0, 0]
+    centres = np.round(xy).astype(int)
+    raw = torch.stack([pad[y + 2:y + 2 + bi, x + 2:x + 2 + bi] for x, y in centres])
+    dx, dy = torch.tensor(xy - centres, dtype=torch.float32).T
+    phase = pp._shift_phase(*pp._grid(bi, bi, 1.0, mic.device), -dy, -dx)
+    spectrum = pp.crop_half(torch.fft.rfft2(raw, norm="forward") * phase, box, box)
+    expected = -torch.fft.irfft2(spectrum, s=(box, box), norm="forward")
+    (_, got), = pim.cut_windows(mic, 1.0, xy, bi, box, dark=True)
+    torch.testing.assert_close(got, expected, rtol=0, atol=0)
