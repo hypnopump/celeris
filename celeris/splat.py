@@ -30,7 +30,6 @@ On NVIDIA GPUs below compute capability 7.0 the grid-adding kernels are never bu
 """
 from __future__ import annotations
 
-import math
 import os
 
 import torch
