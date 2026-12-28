@@ -15,6 +15,9 @@ gray midpoint, fixed status colours. The dark surface is the dashboard's panel c
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
 import contextlib
 import functools
 import os
@@ -169,7 +172,7 @@ _reports = threading.local()
 
 
 @contextlib.contextmanager
-def background_reports():
+def background_reports() -> Iterator[None]:
     """Overlap final CPU plots with computation in an exclusive offline job chain.
 
     Only the calling thread opts in. Jobs can finish before their plots appear.
@@ -196,7 +199,7 @@ def background_reports():
             del _reports.pool, _reports.pending
 
 
-def report_figure(draw, path, *args, **kwargs):
+def report_figure(draw: Callable, path: str | Path | int, *args: Any, **kwargs: Any) -> Any:
     """A write-only plot with a final path and host inputs. Bound the queue to four snapshots."""
     if not hasattr(_reports, "pool"):
         return draw(path, *args, **kwargs)
@@ -210,11 +213,11 @@ def report_figure(draw, path, *args, **kwargs):
     pending.append(_reports.pool.submit(draw, path, *args, **kwargs))
 
 
-def _render_themed(path, draw, *args, **kwargs):
+def _render_themed(path: str | Path, draw: Callable, *args: Any, **kwargs: Any) -> None:
     themed(draw)(path, *args, **kwargs)
 
 
-def themed_report(draw, path, *args, **kwargs):
+def themed_report(draw: Callable, path: str | Path, *args: Any, **kwargs: Any) -> None:
     """Construct the theme wrapper in the worker so only a module-level function crosses processes."""
     report_figure(_render_themed, path, draw, *args, **kwargs)
 

@@ -107,7 +107,7 @@ def angular_shares(vol, apix: float, lowpass_a: float = 18.0, step_deg: float = 
     return (y * y).sum((-1, -2)).cpu().numpy().astype(np.float64)
 
 
-def _shift_indices(b, s, dev):
+def _shift_indices(b: int, s: int, dev: torch.device | str) -> torch.Tensor:
     """Flat unshifted FFT indices in the centred search window, including clipped edges."""
     centre = b // 2
     axis = torch.arange(b)[centre - s:centre + s + 1]
@@ -115,7 +115,9 @@ def _shift_indices(b, s, dev):
     return (axis[:, None] * b + axis).flatten().to(dev)
 
 
-def _shift_screen(P, C, radius):
+def _shift_screen(
+    P: torch.Tensor, C: torch.Tensor, radius: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None:
     """Prepare spatial dot products for the small, fixed report shift window."""
     from . import gpu
     from .engine import gpu_free
@@ -136,7 +138,10 @@ def _shift_screen(P, C, radius):
     return P.flatten(1).t(), take, P.norm(dim=(-1, -2)).amax()
 
 
-def _screened_scores(screen, PF, rotated, shifts, best):
+def _screened_scores(
+    screen: tuple[torch.Tensor, torch.Tensor, torch.Tensor], PF: torch.Tensor, rotated: torch.Tensor,
+    shifts: torch.Tensor, best: torch.Tensor,
+) -> torch.Tensor | None:
     """Discard distant candidates, then score the contenders with the usual inverse FFT."""
     projections, take, max_norm = screen
     b, K = rotated.shape[-1], len(rotated)

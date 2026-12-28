@@ -5,13 +5,17 @@
 
 """Triton search kernels. Loaded only when the GPU backend is enabled."""
 
+from collections.abc import Callable
 
-def register(kernel):
+
+def register(kernel: Callable) -> None:
     import triton
     import triton.language as tl
 
     @triton.jit
-    def _store_max(value, index, scores, indices, BLOCK: tl.constexpr):
+    def _store_max(
+        value: 'tl.tensor', index: 'tl.tensor', scores: 'tl.tensor', indices: 'tl.tensor', BLOCK: tl.constexpr,
+    ) -> None:
         # Match torch.max's first tie and first NaN, even in a row containing +inf.
         best = tl.max(value, 0)
         nan = tl.min(tl.where(value != value, index, BLOCK), 0)
@@ -20,8 +24,11 @@ def register(kernel):
         tl.store(indices, tl.where(nan < BLOCK, nan, first))
 
     @kernel
-    def read_spectra(values, scales, shells, rows, packed, out, width, nsh, count, stride, inv_scale,
-                     BLOCK: tl.constexpr):
+    def read_spectra(
+        values: 'tl.tensor', scales: 'tl.tensor', shells: 'tl.tensor', rows: 'tl.tensor', packed: 'tl.tensor',
+        out: 'tl.tensor', width: 'tl.tensor', nsh: 'tl.tensor', count: 'tl.tensor', stride: 'tl.tensor',
+        inv_scale: 'tl.tensor', BLOCK: tl.constexpr,
+    ) -> None:
         # The packed store can exceed 2^31 elements even for small batches.
         row = tl.program_id(0).to(tl.int64)
         src = tl.load(rows + row)
@@ -41,8 +48,11 @@ def register(kernel):
         tl.store(dst + 1, im * factor, i < stride)
 
     @kernel(do_not_specialize=["particles", "pitch", "n", "height", "stride"])
-    def class_shift(phase, spectra, dst, power, prior, particles, pitch, n, height, stride,
-                    T: tl.constexpr, Q: tl.constexpr, BLOCK: tl.constexpr):
+    def class_shift(
+        phase: 'tl.tensor', spectra: 'tl.tensor', dst: 'tl.tensor', power: 'tl.tensor', prior: 'tl.tensor',
+        particles: 'tl.tensor', pitch: 'tl.tensor', n: 'tl.tensor', height: 'tl.tensor', stride: 'tl.tensor',
+        T: tl.constexpr, Q: tl.constexpr, BLOCK: tl.constexpr,
+    ) -> None:
         # Each column holds a reference, a particle and an x shift.
         # Reuse the spectrum across y shifts and keep only the real dot
         # product. Match complex GEMM's real then imaginary FMA order.
@@ -68,8 +78,11 @@ def register(kernel):
         tl.store(dst + t[:, None] * stride + j[None, :], cc, (t[:, None] < T) & (j[None, :] < n))
 
     @kernel
-    def class_pose(cross, power, prior, scores, poses, rows, n, rotations, stride,
-                   T: tl.constexpr, BLOCK: tl.constexpr):
+    def class_pose(
+        cross: 'tl.tensor', power: 'tl.tensor', prior: 'tl.tensor', scores: 'tl.tensor', poses: 'tl.tensor',
+        rows: 'tl.tensor', n: 'tl.tensor', rotations: 'tl.tensor', stride: 'tl.tensor', T: tl.constexpr,
+        BLOCK: tl.constexpr,
+    ) -> None:
         # Read the shift kernel's (y, class * rotation, particle, x)
         # layout directly. Pose order for ties is rotation, then y, then x.
         particle = tl.program_id(0)
@@ -88,8 +101,11 @@ def register(kernel):
         _store_max(value, pose, scores + offset, poses + offset, BLOCK)
 
     @kernel
-    def ctf(out, s2, angle, quartic, du, dv, da, phase, scale, pi_lam, k3, F,
-            INTACT: tl.constexpr, BLOCK: tl.constexpr):
+    def ctf(
+        out: 'tl.tensor', s2: 'tl.tensor', angle: 'tl.tensor', quartic: 'tl.tensor', du: 'tl.tensor',
+        dv: 'tl.tensor', da: 'tl.tensor', phase: 'tl.tensor', scale: 'tl.tensor', pi_lam: 'tl.tensor',
+        k3: 'tl.tensor', F: 'tl.tensor', INTACT: tl.constexpr, BLOCK: tl.constexpr,
+    ) -> None:
         row = tl.program_id(0)
         i = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
         live = i < F

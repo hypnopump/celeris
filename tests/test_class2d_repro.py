@@ -505,12 +505,12 @@ def test_dashboard_load_stops_the_previous_load(images, tmp_path, monkeypatch):
     assert st.session.loaded == [str(stack)]
 
 
-def test_loader_does_not_sleep_after_publication_or_failure(monkeypatch):
+def test_loader_does_not_sleep_after_publication_or_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     clf = Classifier2D.__new__(Classifier2D)
     clf.N = 10
     clf._load_state()
 
-    def unexpected_wait(timeout):
+    def unexpected_wait(timeout: float) -> None:
         pytest.fail("a publication or failure already happened before entering the condition")
 
     monkeypatch.setattr(clf._load_lock, "wait", unexpected_wait)
@@ -520,7 +520,7 @@ def test_loader_does_not_sleep_after_publication_or_failure(monkeypatch):
     clf._await_progress(4)
 
 
-def test_loader_notifies_multiple_waiters(monkeypatch):
+def test_loader_notifies_multiple_waiters(monkeypatch: pytest.MonkeyPatch) -> None:
     import threading
     from concurrent.futures import ThreadPoolExecutor
 
@@ -533,7 +533,7 @@ def test_loader_notifies_multiple_waiters(monkeypatch):
     wait = clf._load_lock.wait
     calls = []
 
-    def record_wait(timeout):
+    def record_wait(timeout: float) -> None:
         calls.append(None)
         if len(calls) == 2:
             waiting.set()

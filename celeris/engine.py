@@ -297,7 +297,9 @@ def rot_grid(angles_deg: torch.Tensor, b_out: int, b_in: int) -> torch.Tensor:
     return torch.stack([u, v], dim=-1)
 
 
-def _fine_rotation_grids(psi, offsets, b_al, b):
+def _fine_rotation_grids(
+    psi: torch.Tensor, offsets: torch.Tensor, b_al: int, b: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Forward sampling for all fine angles and inverse sampling for one winning pose."""
     angles = (psi[:, None] + offsets[None]).flatten()
     rotations, width = len(psi), len(offsets)
@@ -306,7 +308,7 @@ def _fine_rotation_grids(psi, offsets, b_al, b):
     return forward, inverse
 
 
-def _fine_spectra(up, grid, mask):
+def _fine_spectra(up: torch.Tensor, grid: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     """All class and angle combinations for one half's local search."""
     k, r, b = len(up), len(grid), len(mask)
     width = grid.shape[1] // b
@@ -1342,15 +1344,15 @@ def _on_device(ims: list, dev, step: int):
 LOST_MIN = 16           # _arrival_flags: a group of at least this many images, every one of them all zeros or non-finite
 
 
-def _large_load(x):
+def _large_load(x: torch.Tensor) -> bool:
     return x.is_cuda and x.dtype == torch.float32 and x.nbytes > 512 << 20 and not x.requires_grad
 
 
-def _background_split(n, width, minimum):
+def _background_split(n: int, width: int, minimum: int) -> tuple[int, int] | None:
     """Find a near-even split preserving the original CUDA mean multiplier."""
     # CUDA mean uses output count / input count, each rounded to FP32.
     # Two groups with the same row width can therefore differ by one ULP.
-    def factor(rows):
+    def factor(rows: int) -> np.float32:
         return np.float32(rows) / np.float32(rows * width)
 
     target = factor(n)
@@ -1365,7 +1367,7 @@ def _background_split(n, width, minimum):
     return None
 
 
-def _background_stats(x, bg):
+def _background_stats(x: torch.Tensor, bg: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Bound the gathered pixels without changing the loader's FFT or storage batches."""
     if (_large_load(x) and x.is_contiguous() and gpu.nvidia_arch(x.device) is not None
             and not torch.are_deterministic_algorithms_enabled()):
@@ -1392,7 +1394,7 @@ def _background_stats(x, bg):
     return pixels.std(1), pixels.mean(1)
 
 
-def _image_max_abs(x):
+def _image_max_abs(x: torch.Tensor) -> torch.Tensor:
     """Reduce a large batch without materializing a full copy of the absolute values."""
     if _large_load(x):
         lo, hi = torch.aminmax(x.flatten(1), dim=1)
@@ -1400,7 +1402,7 @@ def _image_max_abs(x):
     return x.flatten(1).abs().amax(1)
 
 
-def _load_fft(x, box):
+def _load_fft(x: torch.Tensor, box: int) -> torch.Tensor:
     """Keep normalisation batches intact. Bound the full-resolution FFT workspace before packing."""
     b = x.shape[-1]
     if (_large_load(x) and b >= 320 and b % 2 == 0 and box <= b and x.is_contiguous()
@@ -1420,7 +1422,7 @@ def _load_fft(x, box):
     return ft_resize(torch.fft.rfft2(x, norm="forward"), box)
 
 
-def _arrival_flags(x: torch.Tensor):
+def _arrival_flags(x: torch.Tensor) -> tuple[int, torch.Tensor]:
     """Count lost images and reuse the non-finite flags for blanking."""
     if _large_load(x):
         peak = _image_max_abs(x)
@@ -1527,7 +1529,7 @@ ALIGN_CIRCLE = 1.5  # Classifier2D._fetch_align: the alignment circle's radius /
                     # Classifier2D.align_circle; 0 = no circle: InitialModel band high, sgd3d.HIGH_ALIGN_CIRCLE)
 
 
-def _prior_tiles(lp, classes, tile):
+def _prior_tiles(lp: torch.Tensor, classes: int, tile: int) -> tuple[int, list]:
     """Group nearby angle windows. Retain the union of allowed rows per group.
 
     Every group has the same particle count. Widen its reference tile by
@@ -1559,7 +1561,9 @@ def _prior_tiles(lp, classes, tile):
     return stop, plan
 
 
-def _prior_products(refs, z, phase, lp, tile, dst):
+def _prior_products(
+    refs: torch.Tensor, z: torch.Tensor, phase: torch.Tensor, lp: torch.Tensor, tile: int, dst: torch.Tensor,
+) -> int:
     """Fill full tiles of the angle-constrained search. Return the dense tail start."""
     shifts, m, n, _ = dst.shape
     b, _, f = refs.shape
@@ -1584,7 +1588,11 @@ def _prior_products(refs, z, phase, lp, tile, dst):
     return stop
 
 
-def _class_numerator(numer, wts, marginal, phase, g1, g2, tile, scale, *, compact):
+def _class_numerator(
+    numer: torch.Tensor, wts: torch.Tensor, marginal: torch.Tensor, phase: torch.Tensor, g1: torch.Tensor,
+    g2: torch.Tensor, tile: int, scale: float,
+    *, compact: bool,
+) -> None:
     """Accumulate class spectra, optionally packing nonzero posterior rows.
 
     Each row is an independent (class, rotation) pair. Posterior weights
@@ -1594,7 +1602,7 @@ def _class_numerator(numer, wts, marginal, phase, g1, g2, tile, scale, *, compac
     shifts, m, n, _ = wts.shape
     b = g1.shape[0]
 
-    def product(weights):
+    def product(weights: torch.Tensor) -> torch.Tensor:
         width = weights.shape[1]
         h = (phase @ weights.reshape(shifts, -1).to(g1.dtype)).view(2, b, width, n * shifts)
         return (torch.bmm(h[0], g1) + torch.bmm(h[1], g2)).float() / scale
@@ -2163,7 +2171,7 @@ class Classifier2D:
             with self._load_lock:
                 self._load_lock.notify_all()
 
-    def _await_progress(self, observed):
+    def _await_progress(self, observed: int) -> None:
         # A group could have been published between testing the rows and
         # entering the condition. Never sleep through that notification.
         with self._load_lock:
@@ -2637,7 +2645,7 @@ class Classifier2D:
         # references and their powers, reusing shared references across halves.
         n_refs = 2 if self.classes_h is not None else 1
 
-        def references(h):
+        def references(h: int) -> tuple[torch.Tensor, torch.Tensor]:
             classes = self.classes_h[h] if n_refs == 2 else None
             refs = self._make_refs(b_al, s["psi"], klim, classes)
             power = (refs.abs() ** 2).transpose(0, 1).reshape(M, -1)
@@ -3247,7 +3255,7 @@ class Classifier2D:
             if c["temp"] != 1.0:
                 ll.div_(c["temp"])
 
-        def store_likelihood(lse):
+        def store_likelihood(lse: torch.Tensor) -> None:
             x2 = x_a.abs() ** 2
             _put(self.loglik, idx, (lse - (x2 * w8).reshape(n, -1).sum(1)).cpu())
 
@@ -3395,7 +3403,10 @@ class Classifier2D:
         best_t = torch.zeros((n, 2), device=dev)
         lse_all = torch.zeros(n, device=dev)
 
-        def accumulate(k, rows, weight, psi, shift, ref, images, transfer, grid=None):
+        def accumulate(
+            k: torch.Tensor, rows: torch.Tensor, weight: torch.Tensor, psi: torch.Tensor, shift: torch.Tensor,
+            ref: torch.Tensor, images: torch.Tensor, transfer: torch.Tensor, grid: torch.Tensor | None = None,
+        ) -> None:
             """Residual in the particle frame, then CTF-weighted image in the class frame."""
             sy, sx = shift[:, 1, None, None], shift[:, 0, None, None]
             phase = torch.exp(-1j * ph * (fy_a[None, :, None] * sy + fx_a[None, None, :] * sx))

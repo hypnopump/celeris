@@ -808,7 +808,7 @@ class PackedSpectra:
         return ok
 
     # ------------------------------------------------------------------ read
-    def _resident_read(self, idx, dev, b, n_k):
+    def _resident_read(self, idx: torch.Tensor, dev: torch.device | str, b: int, n_k: int) -> torch.Tensor | None:
         """Single GPU, every requested shell local. No packed batch temporary."""
         from . import splat
         _, lo, hi, values, scales = self.shards[0]
@@ -909,7 +909,7 @@ class PackedSpectra:
         out[:, flat] = v if sel is None else v[:, sel]
         return out.view(n, b, b // 2 + 1)
 
-    def local_reader(self, dev, budget):
+    def local_reader(self, dev: torch.device | str, budget: float) -> PackedSpectra:
         """For repeated reads after loading, copy a small single-device store once to a peer."""
         import copy
 

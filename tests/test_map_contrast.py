@@ -8,6 +8,7 @@ the same map negated (particles that went in with the protein dark) is flagged. 
 
     CELERIS_DEVICE=cpu pytest -q tests/test_map_contrast.py
 """
+import pytest
 import numpy as np
 
 from celeris import jobs
@@ -124,7 +125,7 @@ def test_tightly_boxed_shell_read_with_half_maps():
     assert map_contrast((-h1, -h2), apix)["dark"] is True
 
 
-def test_contrast_median_order_and_nonfinite():
+def test_contrast_median_order_and_nonfinite() -> None:
     import torch
     from celeris.maputil import _contrast_median
 
@@ -140,7 +141,7 @@ def test_contrast_median_order_and_nonfinite():
     assert np.isnan(float(_contrast_median(x)))
 
 
-def test_contrast_filter_plane_order(monkeypatch):
+def test_contrast_filter_plane_order(monkeypatch: pytest.MonkeyPatch) -> None:
     import torch
     from celeris.maputil import _contrast_lowpass
 

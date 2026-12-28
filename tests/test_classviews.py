@@ -5,6 +5,7 @@
 
 """classviews.match: class images made as projections of a map at known views (turned in plane, shifted, noisy) are
 matched back to those views; density_at reads a refinement's view density relative to uniform."""
+import pytest
 import numpy as np
 import torch
 
@@ -59,7 +60,7 @@ def test_density_relative_to_uniform():
     assert dens2[0] > 5 and dens2[1] < 0.05, dens2             # only top views: full at the pole, empty at the side
 
 
-def test_shift_window_matches_fftshift():
+def test_shift_window_matches_fftshift() -> None:
     dev = gpu.default()
     for b in (15, 16):
         cc = torch.arange(3 * b * b, device=dev).view(3, b, b)
@@ -70,7 +71,7 @@ def test_shift_window_matches_fftshift():
             assert torch.equal(cc.flatten(1).index_select(1, indices), expected.flatten(1))
 
 
-def test_shift_screen_retains_close_fft_winners(monkeypatch):
+def test_shift_screen_retains_close_fft_winners(monkeypatch: pytest.MonkeyPatch) -> None:
     from celeris import engine
 
     dev = torch.device(gpu.default())

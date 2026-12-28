@@ -49,6 +49,8 @@ offset that the engine's loader sends to its device and decodes there with `deco
 device (CPU, CUDA, ROCm, XPU, MPS), bit-identical to numpy's (tests/test_particlestore.py)."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
 import json
 import os
 import re
@@ -56,6 +58,9 @@ import threading
 
 import numpy as np
 from . import pathmap
+
+if TYPE_CHECKING:
+    import torch
 
 try:
     from . import _cpu
@@ -150,7 +155,7 @@ def encode_int8(x: np.ndarray) -> tuple:
     return codes, step, offset
 
 
-def _squared_magnitude(ft):
+def _squared_magnitude(ft: torch.Tensor) -> torch.Tensor:
     """One pass over the interleaved FFT. Preserve separate FP32 roundings."""
     import torch
     if (_cpu is not None and ft.dtype == torch.complex64 and ft.device.type == "cpu"
@@ -161,7 +166,7 @@ def _squared_magnitude(ft):
     return ft.real.square().add_(ft.imag.square())
 
 
-def _encode_batch(x, b, codes=None):
+def _encode_batch(x: np.ndarray, b: int, codes: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     import torch
     n = len(x)
     ring, W, has = _shell_matrix(b)
@@ -545,7 +550,7 @@ class _ZstReader:
                         and per * len(blocks) >= _PARALLEL_READ_BYTES and threading.current_thread() is threading.main_thread())
             budget = (1 if parallel else 4) << 20
 
-            def decode(start, end):
+            def decode(start: int | np.int64, end: int | np.int64) -> None:
                 while start < end:
                     stop = start + 1
                     while (stop < end and blocks[stop] == blocks[stop - 1] + 1
@@ -609,10 +614,10 @@ class _ZstWriter:
 def _write_i8z(path: str, q: np.ndarray, table: np.ndarray):
     comp = zstd_codec()[0]
 
-    def compress(image):
+    def compress(image: np.ndarray) -> bytes:
         return comp(memoryview(np.ascontiguousarray(image)).cast("B"))
 
-    def frames():
+    def frames() -> Iterator[bytes]:
         if q.nbytes < 8 << 20 or len(q) < 8:
             yield from map(compress, q)
             return

@@ -7,6 +7,8 @@
 fp16 or int8 with per-shell scales, a memory prefix and the rest on disk. What it gives back equals the square store's
 values inside the disc (fp16: to fp16 rounding; int8: the quantisation error far below the data's power), every crop
 and band read, and the Classifier2D loader / _fetch / _fetch_align through it."""
+from pathlib import Path
+from typing import Any
 import math
 import os
 
@@ -771,7 +773,7 @@ def test_to_host_reserves_its_pinned_pieces(monkeypatch):
     assert held == {}                                                         # released with the store
 
 
-def test_loader_releases_decoded_pieces(monkeypatch):
+def test_loader_releases_decoded_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
     """The joined batch should be the only decoded storage live at yield."""
     import weakref
     from celeris.particlestore import Coded
@@ -779,7 +781,7 @@ def test_loader_releases_decoded_pieces(monkeypatch):
     pieces = []
     decode = Coded.to
 
-    def watch(self, device, *, out):
+    def watch(self, device: str, *, out: torch.Tensor) -> torch.Tensor:
         tensor = decode(self, device, out=out)
         assert tensor is out
         pieces.append(weakref.ref(tensor))
@@ -794,7 +796,7 @@ def test_loader_releases_decoded_pieces(monkeypatch):
     assert next(batches).shape == (1, 4, 4)
 
 
-def test_loader_separates_empty_and_nonfinite_rows():
+def test_loader_separates_empty_and_nonfinite_rows() -> None:
     x = torch.ones(5, 3, 3, device=gpu.default())
     x[0].zero_()
     x[1, 1, 1] = float("nan")
@@ -806,7 +808,7 @@ def test_loader_separates_empty_and_nonfinite_rows():
 
 
 @pytest.mark.parametrize("bits", [8, 16])
-def test_local_reader_copies_only_within_budget(bits, monkeypatch):
+def test_local_reader_copies_only_within_budget(bits: int, monkeypatch: pytest.MonkeyPatch) -> None:
     from celeris import gpu
     n, b = 40, 32
     many = gpu.available() and gpu.count() >= 2
@@ -825,7 +827,7 @@ def test_local_reader_copies_only_within_budget(bits, monkeypatch):
         assert torch.equal(reader.get(idx, dst, b).cpu(), store.get(idx, src, b).cpu())
 
 
-def test_large_load_extrema(monkeypatch):
+def test_large_load_extrema(monkeypatch: pytest.MonkeyPatch) -> None:
     x = torch.tensor([[0., -0.], [-1e30, 1.], [2., 3.], [float("inf"), 0.],
                       [-float("inf"), 1.], [1., float("nan")]], device=gpu.default()).unsqueeze(1)
     expected = engine._arrival_flags(x)
@@ -836,7 +838,7 @@ def test_large_load_extrema(monkeypatch):
 
 
 @pytest.mark.parametrize("box", [138, 450])
-def test_tiled_loader_fft(monkeypatch, box):
+def test_tiled_loader_fft(monkeypatch: pytest.MonkeyPatch, box: int) -> None:
     dev = gpu.default()
     arch = gpu.nvidia_arch(dev)
     if not arch or arch[1] < (8, 0) or torch.are_deterministic_algorithms_enabled():
@@ -846,7 +848,7 @@ def test_tiled_loader_fft(monkeypatch, box):
     calls = []
     transform = torch.fft.rfft2
 
-    def record(src, **kwargs):
+    def record(src: torch.Tensor, **kwargs: Any) -> torch.Tensor:
         calls.append(len(src))
         return transform(src, **kwargs)
 
@@ -859,7 +861,7 @@ def test_tiled_loader_fft(monkeypatch, box):
 
 
 @pytest.mark.parametrize("bits", [8, 16])
-def test_resident_reader_exact(bits, monkeypatch, tmp_path):
+def test_resident_reader_exact(bits: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from celeris import splat
     dev = gpu.default()
     arch = gpu.nvidia_arch(dev)
@@ -883,7 +885,7 @@ def test_resident_reader_exact(bits, monkeypatch, tmp_path):
                     assert "packed" in store._consts(store.shards[0][3].device)
 
 
-def test_loader_normalization_owns_single_and_mixed_batches():
+def test_loader_normalization_owns_single_and_mixed_batches() -> None:
     stack = np.arange(7 * 4 * 4, dtype=np.float32).reshape(7, 4, 4)
     expected = stack.copy()
     for pieces in ([stack], [stack[:3].astype(np.float16), stack[3:]]):
@@ -897,7 +899,7 @@ def test_loader_normalization_owns_single_and_mixed_batches():
 
 
 @pytest.mark.parametrize("rows", [1031, 1147, 1175, 1213])
-def test_background_split_preserves_mean_scale(rows):
+def test_background_split_preserves_mean_scale(rows: int) -> None:
     width = 142947
     end, start = engine._background_split(rows, width, 529)
     assert 0 < start <= end < rows and start % 4 == 0
@@ -907,7 +909,7 @@ def test_background_split_preserves_mean_scale(rows):
     assert engine._background_split(rows, width, rows) is None
 
 
-def test_background_gather_matches_full_reductions(monkeypatch):
+def test_background_gather_matches_full_reductions(monkeypatch: pytest.MonkeyPatch) -> None:
     dev = gpu.default()
     if not gpu.nvidia_arch(dev) or torch.are_deterministic_algorithms_enabled():
         pytest.skip("requires the CUDA loader path")

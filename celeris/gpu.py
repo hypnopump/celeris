@@ -8,6 +8,7 @@ and the device name "cuda", torch.version.hip set) are "cuda"; Intel (torch.xpu,
 (torch.backends.mps) is "mps"; "cpu" without a GPU. CELERIS_DEVICE=cuda / xpu / mps / cpu chooses one."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 import contextlib
 import functools
 import os
@@ -514,7 +515,7 @@ def nvidia_arch(dev) -> tuple[str, tuple[int, int], list[str]] | None:
         return None
 
 
-def sm80_or_newer(dev) -> bool:
+def sm80_or_newer(dev: torch.device | str | None) -> bool:
     """Common dispatch threshold for Ampere and newer NVIDIA GPUs."""
     arch = nvidia_arch(dev)
     return arch is not None and arch[1] >= (8, 0)
@@ -853,7 +854,7 @@ def kernel_fallback(what: str, e: BaseException | None = None) -> str:
 
 
 @contextlib.contextmanager
-def optional_kernel(name: str, *, fallback_on_oom: bool = False):
+def optional_kernel(name: str, *, fallback_on_oom: bool = False) -> Iterator[None]:
     """Report a failed fast path and continue with the caller's reference code.
 
     Propagate allocation failures to the batch retry loop unless the reference
@@ -1082,12 +1083,12 @@ def describe_release(rel=None) -> str:
                      for i, b, a, t in rel)
 
 
-def _page_threshold(shape):
+def _page_threshold(shape: tuple[int, ...]) -> int:
     # A 4K FP32 movie sum is typically just under 64 MiB.
     return (32 if len(shape) == 2 else 64) << 20
 
 
-def host_buffer(shape, dtype, source: torch.device) -> torch.Tensor:
+def host_buffer(shape: tuple[int, ...], dtype: torch.dtype, source: torch.device) -> torch.Tensor:
     """Pageable destination for a synchronous device transfer."""
     out = torch.empty(shape, dtype=dtype, device="cpu")
     if source.type == "cuda" and out.nbytes >= _page_threshold(out.shape) and torch.get_num_threads() > 1:

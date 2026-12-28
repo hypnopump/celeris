@@ -7,6 +7,7 @@
 
 Run on CPU in CI; CELERIS_DEVICE=cuda also checks the actual GPU GEMMs.
 """
+from typing import Any
 from types import SimpleNamespace
 
 import pytest
@@ -78,7 +79,7 @@ def test_average_batch_fits_free_memory():
     assert average_batch(4, 320, int(20e9)) == 4             # (never above the batch asked for)
 
 
-def test_classifier_batch_budget_uses_uncached_free(monkeypatch):
+def test_classifier_batch_budget_uses_uncached_free(monkeypatch: pytest.MonkeyPatch) -> None:
     from contextlib import nullcontext
     from celeris import engine
 
@@ -106,7 +107,7 @@ def test_classifier_batch_budget_uses_uncached_free(monkeypatch):
 
 
 @pytest.mark.parametrize("b,rotations,n", [(34, 37, 3), (40, 47, 109), (64, 64, 128)])
-def test_fused_coarse_scores(monkeypatch, b, rotations, n):
+def test_fused_coarse_scores(monkeypatch: pytest.MonkeyPatch, b: int, rotations: int, n: int) -> None:
     from celeris import splat
     dev = gpu.default()
     arch = gpu.nvidia_arch(dev)
@@ -133,7 +134,7 @@ def test_fused_coarse_scores(monkeypatch, b, rotations, n):
     calls = []
     kernel = splat.class_pose_max
 
-    def record(*args):
+    def record(*args: Any) -> None:
         calls.append(args[2].shape[1])
         kernel(*args)
 
@@ -145,7 +146,7 @@ def test_fused_coarse_scores(monkeypatch, b, rotations, n):
     torch.testing.assert_close(actual, expected, atol=0, rtol=0, equal_nan=True)
 
 
-def test_pair_angle_prior_repeated_rows():
+def test_pair_angle_prior_repeated_rows() -> None:
     clf = Classifier2D.__new__(Classifier2D)
     clf.p = SimpleNamespace(psi_prior_sigma_deg=10., psi_prior_range_deg=40.)
     clf.psi_target = torch.tensor([0., 179., float("nan"), 90.])
@@ -158,7 +159,7 @@ def test_pair_angle_prior_repeated_rows():
     assert torch.equal(actual, expected)
 
 
-def test_fine_rotation_grids_repeated_poses():
+def test_fine_rotation_grids_repeated_poses() -> None:
     from celeris.engine import _fine_rotation_grids, rot_grid
 
     dev = gpu.default()
@@ -174,12 +175,12 @@ def test_fine_rotation_grids_repeated_poses():
 
 
 @pytest.mark.parametrize("unknown", [False, True])
-def test_prior_products_keep_every_allowed_score(unknown):
+def test_prior_products_keep_every_allowed_score(unknown: bool) -> None:
     dev = gpu.default()
     b, f, t, k, r, n, tile = 14, 8, 5, 9, 60, 60, 16
     gen = torch.Generator().manual_seed(195)
 
-    def rand(*shape):
+    def rand(*shape: int) -> torch.Tensor:
         # Small integer inputs also make the exact comparison portable to CPU BLAS.
         return torch.view_as_complex(torch.randint(-3, 4, (*shape, 2), generator=gen).float()).to(dev)
 
@@ -198,13 +199,13 @@ def test_prior_products_keep_every_allowed_score(unknown):
     torch.testing.assert_close(dst[:, :stop] + bias, expected + bias, rtol=0, atol=0)
 
 
-def test_prior_tiles_reject_dense_or_uneven_groups():
+def test_prior_tiles_reject_dense_or_uneven_groups() -> None:
     assert engine._prior_tiles(torch.zeros(60, 60), 9, 16) == (0, [])
     assert engine._prior_tiles(torch.full((61, 60), -torch.inf), 9, 16) == (0, [])
 
 
 @pytest.mark.parametrize("active", [0, 1, 8, 13, 31, 35])
-def test_class_numerator_matches_dense_products(active):
+def test_class_numerator_matches_dense_products(active: int) -> None:
     """Include a full tile, partial packing, dense fallback and untouched tail."""
     dev = gpu.default()
     b, n, t, m, tile = 18, 19, 5, 35, 8
@@ -227,7 +228,7 @@ def test_class_numerator_matches_dense_products(active):
 
 
 @pytest.mark.parametrize("split", [False, True])
-def test_half_references_released_before_replacement(split):
+def test_half_references_released_before_replacement(split: bool) -> None:
     """Exercise the shared and independent likelihood passes without loading a stack."""
     import weakref
     from types import SimpleNamespace
@@ -240,11 +241,11 @@ def test_half_references_released_before_replacement(split):
     first = [weakref.ref(ctx[key]) for key in ("refs", "r2w")]
     seen = []
 
-    def second(h):
+    def second(h: int) -> tuple[torch.Tensor, torch.Tensor]:
         assert h == 1 and all(ref() is None for ref in first)
         return torch.tensor(4, device=dev), torch.tensor(16, device=dev)
 
-    def check(device, c, idx, acc):
+    def check(device: str, c: dict, idx: torch.Tensor, acc: dict) -> None:
         seen.append((idx.tolist(), c.get("hset", 0), c["refs"].item(), c["r2w"].item()))
 
     worker._batch = check
@@ -253,7 +254,7 @@ def test_half_references_released_before_replacement(split):
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
-def test_class_numerator_zero_in_product_dtype(dtype, monkeypatch):
+def test_class_numerator_zero_in_product_dtype(dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) -> None:
     """Cover zero, tie-to-even at zero, the next weight, and a dense tail."""
     dev = gpu.default()
     if dtype == torch.float16 and not gpu.nvidia_arch(dev):
@@ -275,7 +276,7 @@ def test_class_numerator_zero_in_product_dtype(dtype, monkeypatch):
     calls = []
     original = torch.bmm
 
-    def count(a, b):
+    def count(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
         calls.append(a.shape[1])
         return original(a, b)
 
@@ -289,7 +290,7 @@ def test_class_numerator_zero_in_product_dtype(dtype, monkeypatch):
 
 
 @pytest.mark.parametrize("b,r,width,k", [(34, 37, 9, 5), (40, 47, 9, 8), (48, 19, 5, 3)])
-def test_fine_spectra_match_pairwise_search(b, r, width, k):
+def test_fine_spectra_match_pairwise_search(b: int, r: int, width: int, k: int) -> None:
     """Compare sampled class-angle pairs, including repeated and out-of-order selections."""
     dev = gpu.default()
     gen = torch.Generator().manual_seed(262)

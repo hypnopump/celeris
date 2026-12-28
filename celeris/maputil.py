@@ -23,6 +23,9 @@
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import BinaryIO, TYPE_CHECKING
 import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -33,6 +36,10 @@ import warnings
 
 import numpy as np
 from . import pathmap
+
+if TYPE_CHECKING:
+    from mrcfile.mrcobject import MrcObject
+    import torch
 
 
 # The reported FSC resolution's rule. "relion": RELION's postprocess (3.1 - 5.0, as its reported numbers show: the
@@ -709,7 +716,7 @@ SIGNIFICANT_SD = 5.0    # map_contrast: a voxel belongs to the particle at >= th
 PARTICLE_TOP = 0.1      # ... and the strongest voxels are at most this share of the particle's voxels
 
 
-def _contrast_median(x):
+def _contrast_median(x: torch.Tensor) -> torch.Tensor | float:
     """Lower median of a host vector. Preserve torch.median's NaN propagation."""
     if x.numel() < 65536:
         return x.median()
@@ -720,7 +727,7 @@ def _contrast_median(x):
     return float(np.partition(a, k)[k])
 
 
-def _contrast_lowpass(volume, weights):
+def _contrast_lowpass(volume: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
     """Apply the CPU contrast filter, keeping the inverse FFT on consecutive frequency planes."""
     import torch
     n = volume.shape[0]
@@ -909,7 +916,7 @@ def mrc_origin(path: str, apix: float) -> tuple:
     return tuple(float(x) for x in o)
 
 
-def _writable_pixels(data, dtype):
+def _writable_pixels(data: np.ndarray, dtype: np.dtype | type | None) -> np.ndarray:
     """Reuse the private RAM buffer from mrcfile.open when no conversion is needed."""
     pixels = np.asarray(data, dtype=dtype, order="C")
     if pixels.flags.writeable:
@@ -930,7 +937,7 @@ def _writable_pixels(data, dtype):
 _READ_TILE_BYTES = 32 << 20
 
 
-def _parallel_pixels(f):
+def _parallel_pixels(f: MrcObject) -> np.ndarray | None:
     """Read disjoint byte ranges from the same open file into owned RAM."""
     import mrcfile
     from mrcfile.mrcfile import MrcFile
@@ -962,7 +969,7 @@ def _parallel_pixels(f):
     data = np.empty(shape, dtype=dtype)
     raw = memoryview(data).cast("B")
 
-    def read_part(i):
+    def read_part(i: int) -> bool:
         lo, hi = size * i // workers, size * (i + 1) // workers
         try:
             return os.preadv(fd, [raw[lo:hi]], start + lo) == hi - lo
@@ -1038,7 +1045,9 @@ except ImportError:
 _OVERLAP_BYTES = 64 << 20
 
 
-def _map_stats_blocks(x, mean, work, vector_stats):
+def _map_stats_blocks(
+    x: np.ndarray, mean: np.float32, work: np.ndarray, vector_stats: Callable | None,
+) -> tuple[np.float32, np.float32, np.float32]:
     """Compute extrema and squared deviations using a bounded workspace."""
     # Preserve the existing NumPy pairwise reduction order across blocks.
     if x.size > work.size:
@@ -1061,26 +1070,26 @@ def _map_stats_blocks(x, mean, work, vector_stats):
     return lo, hi, tmp.sum()
 
 
-def _parallel_map_stats(x):
+def _parallel_map_stats(x: np.ndarray) -> tuple | None:
     """Split both FP32 passes along the same pairwise tree as the serial reduction."""
-    def halves(a):
+    def halves(a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         mid = (a.size // 2) // 8 * 8
         return a[:mid], a[mid:]
 
     left, right = halves(x)
     parts = (*halves(left), *halves(right))
 
-    def partial_sum(part):
+    def partial_sum(part: np.ndarray) -> float:
         # Replay exceptional inputs on the caller with its warning policy.
         with np.errstate(over="ignore", invalid="ignore"):
             return part.sum()
 
-    def deviations(part):
+    def deviations(part: np.ndarray) -> tuple:
         # Four 1 MiB buffers keep the total scratch budget at 4 MiB.
         return _map_stats_blocks(part, mean, np.empty(1 << 18, np.float32), _vector_stats)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        def run(fn):
+        def run(fn: Callable) -> tuple:
             pending = [pool.submit(fn, p) for p in parts[1:]]
             return (fn(parts[0]), *(task.result() for task in pending))
 
@@ -1130,7 +1139,7 @@ def _header_stats(m, data: np.ndarray, chunk: int = 1 << 20):
     m.header.rms = rms
 
 
-def _sparse_runs(data):
+def _sparse_runs(data: np.ndarray) -> np.ndarray | None:
     """Byte ranges to write in a mostly empty mask, or None for a dense write."""
     block = 16384
     if os.name != "posix" or data.nbytes < 16 << 20:
@@ -1151,7 +1160,7 @@ def _sparse_runs(data):
     return (edges * block).reshape(-1, 2)
 
 
-def _write_pixels(f, start, data, runs=None):
+def _write_pixels(f: BinaryIO, start: int, data: np.ndarray, runs: np.ndarray | None = None) -> None:
     """Write a contiguous volume or just populated ranges in a fresh file."""
     if runs is None:
         runs = _sparse_runs(data)
@@ -1167,7 +1176,7 @@ def _write_pixels(f, start, data, runs=None):
 
 
 @contextmanager
-def _map_output(tmp, data):
+def _map_output(tmp: str | Path, data: np.ndarray) -> Iterator[MrcObject]:
     import mrcfile
     from mrcfile.mrcobject import MrcObject
 

@@ -7,6 +7,9 @@
 
     pytest -q tests/test_science_fixes.py
 """
+from pathlib import Path
+from typing import Any
+import pytest
 import math
 import os
 
@@ -474,7 +477,7 @@ def test_hetero_repro_band_stays_inside_the_classes_resolution():
     assert repro_band_hi(20.0, 1.0, [float("nan"), float("nan")]) == 12.0
 
 
-def test_mrc_reads_stay_writable_and_private_after_close(tmp_path):
+def test_mrc_reads_stay_writable_and_private_after_close(tmp_path: Path) -> None:
     import mrcfile
     from celeris.maputil import read_mrc, read_micrograph
 
@@ -494,7 +497,7 @@ def test_mrc_reads_stay_writable_and_private_after_close(tmp_path):
             np.testing.assert_array_equal(read_micrograph(path), pixels)
 
 
-def test_float16_stack_header_across_chunks(tmp_path):
+def test_float16_stack_header_across_chunks(tmp_path: Path) -> None:
     import mrcfile
     from celeris.maputil import write_mrc
 
@@ -509,7 +512,7 @@ def test_float16_stack_header_across_chunks(tmp_path):
         np.testing.assert_array_equal(f.data, data)
 
 
-def test_float32_map_header_across_chunks(tmp_path):
+def test_float32_map_header_across_chunks(tmp_path: Path) -> None:
     import mrcfile
     from celeris.maputil import write_mrc
 
@@ -525,7 +528,7 @@ def test_float32_map_header_across_chunks(tmp_path):
         np.testing.assert_allclose(f.header.rms, original.std(), rtol=1e-6)
 
 
-def test_vector_map_stats_matches_numpy(monkeypatch):
+def test_vector_map_stats_matches_numpy(monkeypatch: pytest.MonkeyPatch) -> None:
     import pytest
     from types import SimpleNamespace
     from celeris import maputil
@@ -557,7 +560,7 @@ def test_vector_map_stats_matches_numpy(monkeypatch):
     assert all(np.isnan(x) for x in vars(header).values())
 
 
-def test_sparse_mrc_exact_bytes(tmp_path, monkeypatch):
+def test_sparse_mrc_exact_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import mrcfile
     import pytest
     from celeris import maputil
@@ -592,7 +595,7 @@ def test_sparse_mrc_exact_bytes(tmp_path, monkeypatch):
             assert not f.data.view(bits).any()
 
 
-def test_sparse_mrc_dense_and_fragmented_fallback():
+def test_sparse_mrc_dense_and_fragmented_fallback() -> None:
     from celeris import maputil
 
     x = np.ones((129, 256, 256), np.float32)
@@ -604,7 +607,7 @@ def test_sparse_mrc_dense_and_fragmented_fallback():
     assert maputil._sparse_runs(x) is None
 
 
-def test_overlap_mrc_matches_serial(tmp_path, monkeypatch):
+def test_overlap_mrc_matches_serial(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import mrcfile
     import pytest
     from celeris import maputil
@@ -628,7 +631,7 @@ def test_overlap_mrc_matches_serial(tmp_path, monkeypatch):
         assert headers[0] == headers[1]
 
 
-def test_overlap_mrc_failure_preserves_destination(tmp_path, monkeypatch):
+def test_overlap_mrc_failure_preserves_destination(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import pytest
     from celeris import maputil
 
@@ -639,7 +642,7 @@ def test_overlap_mrc_failure_preserves_destination(tmp_path, monkeypatch):
     pixels = np.ones((128, 128, 128), dtype=np.float32)
     monkeypatch.setattr(maputil, "_OVERLAP_BYTES", 1)
 
-    def fail(*args):
+    def fail(*args: Any) -> None:
         raise OSError("injected failure")
 
     for name in ("_write_pixels", "_header_stats"):
@@ -651,7 +654,7 @@ def test_overlap_mrc_failure_preserves_destination(tmp_path, monkeypatch):
         assert list(tmp_path.iterdir()) == [path]
 
 
-def test_parallel_mrc_read(tmp_path, monkeypatch):
+def test_parallel_mrc_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import mrcfile
     import pytest
     from celeris import maputil
@@ -668,7 +671,7 @@ def test_parallel_mrc_read(tmp_path, monkeypatch):
     read = os.preadv
     offsets = []
 
-    def record(fd, buffers, offset):
+    def record(fd: int, buffers: list, offset: int) -> int:
         offsets.append(offset)
         return read(fd, buffers, offset)
 
@@ -686,13 +689,13 @@ def test_parallel_mrc_read(tmp_path, monkeypatch):
         maputil.read_mrc(str(path))
 
 
-def test_parallel_mrc_skips_compressed_and_half(tmp_path, monkeypatch):
+def test_parallel_mrc_skips_compressed_and_half(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import mrcfile
     from celeris import maputil
 
     monkeypatch.setattr(maputil, "_READ_TILE_BYTES", 1024)
 
-    def unexpected(*args):
+    def unexpected(*args: Any) -> None:
         raise AssertionError("expected the library decoder")
     monkeypatch.setattr(os, "preadv", unexpected, raising=False)
     for compression, dtype in (("gzip", np.float32), ("bzip2", np.float32), (None, np.float16)):
@@ -706,7 +709,7 @@ def test_parallel_mrc_skips_compressed_and_half(tmp_path, monkeypatch):
         np.testing.assert_array_equal(a, v)
 
 
-def test_mode12_header_matches_numpy(monkeypatch):
+def test_mode12_header_matches_numpy(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
     from celeris import maputil
 
@@ -725,7 +728,7 @@ def test_mode12_header_matches_numpy(monkeypatch):
                 np.testing.assert_array_equal(pixels, original)
 
 
-def test_parallel_map_stats_preserve_pairwise_order(monkeypatch):
+def test_parallel_map_stats_preserve_pairwise_order(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
     import pytest
     from celeris import maputil

@@ -102,7 +102,7 @@ def test_windows_larger_than_the_micrograph():
         np.testing.assert_allclose(got[k].numpy(), want, atol=1e-4)
 
 
-def test_binned_shift_matches_full_source_phase_before_crop():
+def test_binned_shift_matches_full_source_phase_before_crop() -> None:
     mic = _mic(5, ny=113, nx=117)
     xy = np.array([[0.25, 0.75], [60.11, 45.92], [116.21, 111.63]])
     bi, box = 64, 30

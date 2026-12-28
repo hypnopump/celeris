@@ -27,6 +27,7 @@
 
     pytest -q tests/test_particlestore.py
 """
+from pathlib import Path
 import json
 import os
 import shutil
@@ -929,7 +930,7 @@ def test_mrc_stack_writer_header_statistics_in_bounded_parts(tmp_path, monkeypat
 
 
 @pytest.mark.skipif(not _bindings(), reason="no zstd library")
-def test_bounded_stack_encoding_is_byte_identical(tmp_path):
+def test_bounded_stack_encoding_is_byte_identical(tmp_path: Path) -> None:
     # Force a final partial block and compare the file with serial compression.
     x = _imgs(129, box=256, seed=9)
     q, step, offset = ps._encode_batch(x, 256)
@@ -949,7 +950,7 @@ def test_bounded_stack_encoding_is_byte_identical(tmp_path):
 
 
 @pytest.mark.skipif(not _bindings() or not hasattr(os, "pread"), reason="requires zstd and pread")
-def test_parallel_stack_reads(tmp_path, monkeypatch):
+def test_parallel_stack_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = str(tmp_path / "Particles" / "batch.i8z")
     ps.write_stack(path, _imgs(83, seed=11), APIX, "int8-zstd")
     expected = ps.read_images(path)
@@ -958,7 +959,7 @@ def test_parallel_stack_reads(tmp_path, monkeypatch):
     original = os.pread
     calls = []
 
-    def read(fd, size, offset):
+    def read(fd: int, size: int, offset: int) -> bytes:
         calls.append(offset)
         return original(fd, size, offset)
 
@@ -970,13 +971,13 @@ def test_parallel_stack_reads(tmp_path, monkeypatch):
         ps.read_images(path)
 
 
-def test_shell_batches_align_with_reference_tiles(monkeypatch):
+def test_shell_batches_align_with_reference_tiles(monkeypatch: pytest.MonkeyPatch) -> None:
     # A 450 px box fits 41 rows in the scratch budget. Repeated 41-row
     # GEMMs changed a scale and three pixel codes on the tutorial data.
     batches = []
     encode = ps._encode_batch
 
-    def record(x, b, codes):
+    def record(x: np.ndarray, b: int, codes: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         batches.append(len(x))
         result = encode(x, b, codes)
         assert result[0] is codes
@@ -991,7 +992,7 @@ def test_shell_batches_align_with_reference_tiles(monkeypatch):
 
 
 @pytest.mark.parametrize("n,b", [(13, 450), (37, 257), (64, 192)])
-def test_particle_codes_match_full_offset_matrix(n, b, monkeypatch):
+def test_particle_codes_match_full_offset_matrix(n: int, b: int, monkeypatch: pytest.MonkeyPatch) -> None:
     x = np.random.default_rng(219).standard_normal((n, b, b), dtype=np.float32)
     x[0] = 0.
     x[1] = 1.5
@@ -1006,7 +1007,7 @@ def test_particle_codes_match_full_offset_matrix(n, b, monkeypatch):
         assert packed.tobytes() == plain.tobytes()
 
 
-def test_particle_codes_round_even_and_tail():
+def test_particle_codes_round_even_and_tail() -> None:
     native = pytest.importorskip("celeris._cpu")
     x = np.array([[-126.5, -3.5, -2.5, -.5, .5, 1.5, 2.5, 3.5, 126.5, -2.5, -.5]], np.float32)
     step = np.ones(1, np.float32)
@@ -1021,7 +1022,7 @@ def test_particle_codes_round_even_and_tail():
         native.pack(x, off, step, out[:, :-1], 1)
 
 
-def test_particle_power_matches_separate_fp32_operations():
+def test_particle_power_matches_separate_fp32_operations() -> None:
     native = pytest.importorskip("celeris._cpu")
     ft = torch.randn(133337, dtype=torch.complex64)
     expected = ft.real.square() + ft.imag.square()

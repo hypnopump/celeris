@@ -5,6 +5,7 @@
 
 """Every 3D report figure and data file is drawn from synthetic inputs (no GPU work): a figure bug must not cost a
 finished refinement."""
+from pathlib import Path
 import os
 
 import numpy as np
@@ -59,7 +60,7 @@ def test_hetero_report(tmp_path):
     assert "views_classes.png" in _files(tmp_path) and len(out["class_views"]) == 3
 
 
-def test_reports_copy_inputs_and_wait(tmp_path):
+def test_reports_copy_inputs_and_wait(tmp_path: Path) -> None:
     data = np.arange(4)
     with background_reports():
         report_figure(np.save, tmp_path / "one.npy", data)
@@ -69,14 +70,14 @@ def test_reports_copy_inputs_and_wait(tmp_path):
     np.testing.assert_array_equal(np.load(tmp_path / "two.npy"), data)
 
 
-def test_failed_reports_restore_synchronous_calls():
+def test_failed_reports_restore_synchronous_calls() -> None:
     with pytest.raises(ValueError, match="failure"):
         with background_reports():
             report_figure(int, "failure")
     assert report_figure(str, 42) == "42"
 
 
-def test_selection_plot_unchanged(tmp_path):
+def test_selection_plot_unchanged(tmp_path: Path) -> None:
     from celeris.jobs_class2d import _selection_figure
 
     args = (np.random.default_rng(11).normal(size=(3, 32, 32)), np.array([10, 20, 30]),
@@ -88,7 +89,7 @@ def test_selection_plot_unchanged(tmp_path):
         assert (tmp_path / ("sync" + suffix)).read_bytes() == (tmp_path / ("async" + suffix)).read_bytes()
 
 
-def test_queue_keeps_last_write_and_propagates_early_failure(tmp_path):
+def test_queue_keeps_last_write_and_propagates_early_failure(tmp_path: Path) -> None:
     path = tmp_path / "series.npy"
     with background_reports():
         for i in range(8):

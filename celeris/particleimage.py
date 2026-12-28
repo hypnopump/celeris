@@ -30,7 +30,7 @@ RING_BOX = 0.8          # ... or, without a diameter, at this share of the box r
 RING_MAX = 0.9          # ... and never beyond this share of the box radius
 
 
-def host_stack(n: int, box: int, dev, dtype=torch.float32) -> torch.Tensor:
+def host_stack(n: int, box: int, dev: torch.device | str, dtype: torch.dtype = torch.float32) -> torch.Tensor:
     """Pageable output for one micrograph, filled by successive particle batches."""
     return gpu.host_buffer((n, box, box), dtype, torch.device(dev))
 

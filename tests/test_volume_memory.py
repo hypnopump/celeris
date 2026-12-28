@@ -235,7 +235,7 @@ def test_refine_pad_own_estimate(monkeypatch):
     assert ab.refine_peak(320, 1, 1, own=True) < ab.refine_peak(320, 1, 2, own=True)
 
 
-def test_cpu_volume_preserves_storage_and_layout():
+def test_cpu_volume_preserves_storage_and_layout() -> None:
     x = torch.randn(8, 9, 10).transpose(0, 1)
     assert gpu.host_volume(x) is x
     dest = gpu.host_buffer(x.shape, x.dtype, x.device)
@@ -247,7 +247,7 @@ def test_cpu_volume_preserves_storage_and_layout():
 @pytest.mark.skipif(not torch.cuda.is_available() or torch.device(gpu.default()).type != "cuda", reason="CUDA transfer")
 @pytest.mark.parametrize("dtype,shape", [(torch.float32, (3072, 4096)), (torch.float32, (256, 256, 512)),
                                          (torch.float16, (256, 256, 512))])
-def test_large_cuda_volume_bits(dtype, shape):
+def test_large_cuda_volume_bits(dtype: torch.dtype, shape: tuple[int, ...]) -> None:
     # Include signed zeros, subnormals and NaN payloads in the copied data.
     x = torch.empty(shape, device="cuda", dtype=dtype)
     bits = x.view(torch.int16).flatten()

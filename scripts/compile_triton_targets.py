@@ -4,6 +4,7 @@
 # terms of LICENSE; commercial use requires a separate written licence. See LICENSE in the repository root.
 
 """Compile representative Celeris Triton signatures without executing or loading the CUDA kernels."""
+from collections.abc import Iterator
 import argparse
 import json
 from pathlib import Path
@@ -17,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from celeris import splat  # noqa: E402
 
 
-def signatures():
+def signatures() -> Iterator[tuple[str, str, dict, dict]]:
     """Runtime types followed by the same constants and compiler options as splat.py."""
     for lifted in (False, True):
         for channels in (3, 4):
@@ -37,7 +38,7 @@ def signatures():
     yield "ctf", "*fp32 " * 9 + "fp32 fp32 i32", dict(INTACT=False, BLOCK=256), dict(enable_fp_fusion=False)
 
 
-def compile_target(sm):
+def compile_target(sm: int) -> Iterator:
     splat._build()
     target = GPUTarget("cuda", sm, 32)
     for name, types, constants, options in signatures():
@@ -54,7 +55,7 @@ def compile_target(sm):
                    cubin_bytes=len(kernel.asm["cubin"]), shared_bytes=kernel.metadata.shared)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sm", type=int, nargs="+", default=[80, 89, 90, 100])
     args = parser.parse_args()
