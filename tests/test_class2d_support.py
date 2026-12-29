@@ -89,7 +89,7 @@ def test_posteriors_match_reconstruction_in_both_profiles(evidence, preserve_rar
     c = dict(b=b, b_al=b, T1=1, C=1, Cmax=1, R=1, tg=zero, psi=zero,
              dpsi=torch.tensor([-1., 0., 1.], device=dev), sg=shifts, temp=1., by_evidence=evidence,
              w8=torch.ones(b, b//2+1, device=dev), kmask_a=torch.ones(b, b//2+1, device=dev),
-             refs=torch.zeros(1, b, K, b//2+1, dtype=torch.complex64, device=dev),
+             refs=torch.zeros(b, K, b//2+1, dtype=torch.complex64, device=dev),
              up_al=torch.zeros(1, K, 2*b, 2*b, device=dev), logprior_k=torch.zeros(K, device=dev),
              Exf=torch.exp(-2j*torch.pi/clf.box_a*fx[:, None]*shifts),
              EyfT=torch.exp(-2j*torch.pi/clf.box_a*shifts[:, None]*fy))
