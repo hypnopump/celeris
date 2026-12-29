@@ -25,6 +25,7 @@ Movie fingerprint = SHA-256 of the file name, size and its first and last MiB.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 import glob
 import copy
 import functools
@@ -3175,12 +3176,13 @@ class Project:
 
     # ------------------------------------------------------------------ selections (Select jobs)
     def select(self, source, uids, label: str = "", note: str = "", inputs=(), rejected=None, job=None,
-               summary: dict | None = None) -> Job:
+               summary: dict | None = None, *, before_finish: Callable[[Job, dict], None] | None = None) -> Job:
         """A Select job: a set of particle uids (e.g. the good classes of a 2D run on a binned extraction). It
         applies to any extraction of the same picks (extract with select=<this job>). rejected: the uids that were
         considered and left out, kept as the table "rejected" (selected_uids(job, rejected=True)). job: an existing
         Select job waiting for the choice (scheduler.waiting_select) to fill instead of a new one. summary: more keys
-        for its summary (rejected_of: the Select whose left-out classes this one holds)."""
+        for its summary (rejected_of: the Select whose left-out classes this one holds). before_finish receives
+        the running job and its mutable summary. Output failures mark the job failed."""
         t0 = time.time()
         uids = np.unique(np.asarray(uids, dtype=np.int64))
         src = self.job(source)
@@ -3219,6 +3221,8 @@ class Project:
                 rej = np.setdiff1d(np.asarray(rejected, dtype=np.int64), uids)
                 write("rejected", rej)
                 summ["rejected"] = len(rej)
+            if before_finish is not None:
+                before_finish(job, summ)
             summ["seconds"] = round(time.time() - t0, 1)  # (set_status: start to finish when the job clock times it)
         except BaseException as e:      # long as the dashboard runs (the reaper sees a live process; seen on a cluster)
             self.set_status(job, "failed", dict(error=f"{type(e).__name__}: {e}"))
