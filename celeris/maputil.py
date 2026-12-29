@@ -1055,7 +1055,7 @@ def _map_stats_blocks(
         a, b, left = _map_stats_blocks(x[:mid], mean, work, vector_stats)
         c, d, right = _map_stats_blocks(x[mid:], mean, work, vector_stats)
         return np.minimum(a, c), np.maximum(b, d), left + right
-    tmp = work[:x.size]
+    source, tmp = x, work[:x.size]
     if x.dtype == np.float16:
         # Widen exactly, then reuse the same buffer for the squared
         # deviations. The SIMD routine loads each lane before storing it.
@@ -1067,39 +1067,26 @@ def _map_stats_blocks(
         np.square(tmp, out=tmp)
     else:
         lo, hi = vector_stats(x, tmp, mean)
+        if lo == 0 or hi == 0:  # SIMD lanes can break signed-zero ties differently from NumPy.
+            return _map_stats_blocks(source, mean, work, None)
     return lo, hi, tmp.sum()
 
 
-def _parallel_map_stats(x: np.ndarray) -> tuple | None:
-    """Split both FP32 passes along the same pairwise tree as the serial reduction."""
+def _parallel_map_stats(x: np.ndarray, mean: np.float32) -> tuple:
+    """Use the same four subtrees and FP32 additions with either leaf implementation."""
     def halves(a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         mid = (a.size // 2) // 8 * 8
         return a[:mid], a[mid:]
 
-    left, right = halves(x)
-    parts = (*halves(left), *halves(right))
-
-    def partial_sum(part: np.ndarray) -> float:
-        # Replay exceptional inputs on the caller with its warning policy.
-        with np.errstate(over="ignore", invalid="ignore"):
-            return part.sum()
-
     def deviations(part: np.ndarray) -> tuple:
-        # Four 1 MiB buffers keep the total scratch budget at 4 MiB.
         return _map_stats_blocks(part, mean, np.empty(1 << 18, np.float32), _vector_stats)
 
+    left, right = halves(x)
+    parts = (*halves(left), *halves(right))
     with ThreadPoolExecutor(max_workers=3) as pool:
-        def run(fn: Callable) -> tuple:
-            pending = [pool.submit(fn, p) for p in parts[1:]]
-            return (fn(parts[0]), *(task.result() for task in pending))
-
-        a, b, c, d = run(partial_sum)
-        with np.errstate(over="ignore", invalid="ignore"):
-            mean = np.float32(((a + b) + (c + d)) / np.float64(x.size))
-        if not np.isfinite(mean):
-            return None
-        lows, highs, (a, b, c, d) = zip(*run(deviations))
-    return mean, np.minimum.reduce(lows), np.maximum.reduce(highs), (a + b) + (c + d)
+        pending = [pool.submit(deviations, p) for p in parts[1:]]
+        lows, highs, (a, b, c, d) = zip(deviations(parts[0]), *(task.result() for task in pending))
+    return np.minimum.reduce(lows), np.maximum.reduce(highs), (a + b) + (c + d)
 
 
 def _header_stats(m, data: np.ndarray, chunk: int = 1 << 20):
@@ -1108,19 +1095,15 @@ def _header_stats(m, data: np.ndarray, chunk: int = 1 << 20):
     micrograph and 0.12 s for a 180-particle stack of 240 px (0.04 / 0.02 s this way; exact: float16 -> float32 is)."""
     import warnings
     f = data.reshape(-1)
-    fast = None
-    if (data.dtype == np.float32 and data.size >= 1 << 20 and data.nbytes >= _OVERLAP_BYTES
-            and _vector_stats is not None and f.flags.aligned and f.flags.c_contiguous):
-        fast = _parallel_map_stats(f)
-    mean = fast[0] if fast is not None else data.mean(dtype=np.float32)
+    # Keep the full NumPy mean even for large maps. Chunk means round differently.
+    mean = data.mean(dtype=np.float32)
     if data.dtype == np.float32 or (data.dtype == np.float16 and np.isfinite(mean)):
-        if fast is not None:
-            _, lo, hi, total = fast
+        aligned = f.flags.aligned and f.flags.c_contiguous and np.isfinite(mean)
+        if aligned and data.dtype == np.float32 and data.nbytes >= _OVERLAP_BYTES:
+            lo, hi, total = _parallel_map_stats(f, mean)
         else:
-            # A nonfinite mean needs NumPy's propagation and warnings.
-            fn = _vector_stats if f.flags.aligned and f.flags.c_contiguous and np.isfinite(mean) else None
             work = np.empty(min(f.size, 1 << 19), dtype=np.float32)
-            lo, hi, total = _map_stats_blocks(f, mean, work, fn)
+            lo, hi, total = _map_stats_blocks(f, mean, work, _vector_stats if aligned else None)
         rms = np.sqrt(np.float32(total / np.float64(f.size)))
     else:
         lo, hi = np.float32(np.inf), np.float32(-np.inf)

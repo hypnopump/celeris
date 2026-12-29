@@ -170,7 +170,6 @@ def map_devices(devs: list, items: Iterable, work: Callable, done: Callable | No
             r = run(st, it)
             if done is not None:
                 done(it, r)
-            del r  # release a completed stack before allocating its successor
             n += 1
         return n
     warm_up(devs)
@@ -229,7 +228,6 @@ def map_devices(devs: list, items: Iterable, work: Callable, done: Callable | No
                         halt.set()
                         continue
             finally:
-                del x, r  # both the message and its payload own the result
                 room.release()                       # (this result is published: a worker may start another unit)
             n += 1
     except BaseException as e:                       # this thread interrupted (a signal's exception on a cluster node,
